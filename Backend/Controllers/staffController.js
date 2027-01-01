@@ -1,166 +1,206 @@
-const db = require("../Utils/dbConnection");
-const bcrypt= require("bcrypt");
-const {success,error }= require("../Utils/util");
 
-//1.
-const getAllStaff = (req,res)=>{
+const db = require("../Utils/dbConnection")
+const bcrypt = require("bcrypt")
 
-    const sql=`SELECT user_id,name,email,phone,designation,role status 
-    FROM users
-    WHERE role="instructor" `;
+const {
+    success,
+    AppError,
+    isValidEmail,
+    isPositiveInteger
+} = require("../Utils/util")
 
-db.query(sql,(err,result)=>{
+// Add Staff
+async function addStaff(req, res) {
 
-    if(err){
-        return res.status(500).send(error(err.message));
+    const {
+        name,
+        email,
+        password,
+        phone,
+        designation
+    } = req.body
+
+    if (!name || !email || !password || !phone || !designation) {
+        throw new AppError("All staff details are required", 400)
     }
 
-    res.send(success,(result));
-});
-
-};
-
-//2.
-
-const getStaffById=(req,res)=>{
-
-    const id = req.params.id;
-
-    const sql=` 
-        SELECT user_id, name,email,phone,designation,role,status
-        FROM users
-        WHERE user_id=? AND role = 'instructor`;
-
-    db.query(sql,[id],(err,result)=>{
-
-        if(err){
-            return res.status(500).send(error(err.message));
-        }
-        if(result.length===0){
-            return res.send(error("staff not found"));
-        }
-
-        res.send(success(result[0]));
-    });
-
-};
-
-//3.
-
-const createStaff=(req,res)=>{
-
-    const {name,email,password,phone,designation}=req.body;
-
-    if(!name || !email || !password){
-        return res.send(error("Name , email and password is required"));
+    if (!isValidEmail(email)) {
+        throw new AppError("Enter a valid email address", 400)
     }
 
-    bcrypt.hash(password,10,(err,hashPassword)=>{
-
-        if(err){
-            return res.send(error(err.message));
-        }
-
-        const sql = `
-            INSERT INTO users
-            (name,email,password,phone,designation,role,status)
-            VALUES (?,?,?,?,?,'instructor','active')`;
-
-        const values=[
-            name,
-            email,
-            hashPassword,
-            phone || null,
-            designation || null
-        ];
-
-        db.query(sql,values,(err,result)=>{
-
-            if(err){
-                return res.send(error(err.message));
-            }
-            res.send(success({
-                message:"Staff created successfully",
-                user_id: result.insertid
-            }));
-        });
-    });
-};
-
-//4.
-
-const updateStaff=(req,res)=>{
-
-    const id = req.params.id;
-
-    const{name,email, phone,designation}=req.body;
-
-    if(!name || !email){
-        return res.send(error("Name and email are required"));
+    if (password.length < 8) {
+        throw new AppError("Password must contain at least 8 characters", 400)
     }
 
-    const sql =`
-        UPDATE users
-        SET name =?, email=?,phone=?,designation=?
-        WHERE user_id =? AND role ="instructor"`;
+    const hashedPassword = await bcrypt.hash(password, 12)
 
-        const values =[
-            name,
-            email,
-            phone || null,
-            designation || null,
-            id
-        ];
+    const [result] = await db.execute(
+        `INSERT INTO users
+         (name, email, password, phone, designation, role, status)
+         VALUES (?, ?, ?, ?, ?, 'staff', 'active')`,
+        [
+            name.trim(),
+            email.trim().toLowerCase(),
+            hashedPassword,
+            phone.trim(),
+            designation.trim()
+        ]
+    )
 
-        db.query(sql,values,(err,result)=>{
-
-            if(err){
-                return res.send(error(err.message));
-            }
-
-            if(result.affectedRows===0){
-                return res.send(error("Staff not found"));
-            }
-
-            res.send(success("Staff updated successfully"));
-        });
-};
+    res.status(201).json(
+        success({
+            staffId: result.insertId
+        }, "Staff added successfully")
+    )
+}
 
 
+// Get All Staff
+async function getAllStaff(req, res) {
 
-//5.
+    const [staff] = await db.execute(
+        `SELECT user_id, name, email, phone, designation, role, status
+         FROM users
+         WHERE role = 'staff'
+         ORDER BY user_id DESC`
+    )
 
-const updateStaffStatus=(req,res)=>{
+    res.status(200).json(
+        success(staff, "Staff records fetched successfully")
+    )
+}
 
-    const id = req.params.id;
-    const {status}=req.body;
 
-    if(!["active","inactive"].includes(status)){
-        return res.send(error("Status must be active or inactive"));
+// Get Staff By ID
+async function getStaffById(req, res) {
+
+    const { staffId } = req.params
+
+    if (!isPositiveInteger(staffId)) {
+        throw new AppError("Invalid staff ID", 400)
     }
 
-    const sql =`
-    UPDATE users
-    SET status = ?
-    WHERE user_id = ? AND role = 'instructor'`;
+    const [staff] = await db.execute(
+        `SELECT user_id, name, email, phone, designation, role, status
+         FROM users
+         WHERE user_id = ? AND role = 'staff'`,
+        [staffId]
+    )
 
-    db.query(sql,[status,id],(err,result)=>{
-        if(err){
-            return res.send(error(err.message));
-        }
+    if (staff.length === 0) {
+        throw new AppError("Staff member not found", 404)
+    }
 
-        if(result.affectedRows === 0){
-            return res.send(error("Staff not found"));
-        }
-        res.send(success("Staff status updated successfully"));
-    });
-};
+    res.status(200).json(
+        success(staff[0], "Staff details fetched successfully")
+    )
+}
 
-module.exports={
 
+// Update Staff
+async function updateStaff(req, res) {
+
+    const { staffId } = req.params
+
+    const {
+        name,
+        email,
+        phone,
+        designation
+    } = req.body
+
+    if (!isPositiveInteger(staffId)) {
+        throw new AppError("Invalid staff ID", 400)
+    }
+
+    if (!name || !email || !phone || !designation) {
+        throw new AppError("All staff details are required", 400)
+    }
+
+    if (!isValidEmail(email)) {
+        throw new AppError("Enter a valid email address", 400)
+    }
+
+    const [result] = await db.execute(
+        `UPDATE users
+         SET name = ?, email = ?, phone = ?, designation = ?
+         WHERE user_id = ? AND role = 'staff'`,
+        [
+            name.trim(),
+            email.trim().toLowerCase(),
+            phone.trim(),
+            designation.trim(),
+            staffId
+        ]
+    )
+
+    if (result.affectedRows === 0) {
+        throw new AppError("Staff member not found", 404)
+    }
+
+    res.status(200).json(
+        success(null, "Staff details updated successfully")
+    )
+}
+
+
+// Deactivate Staff
+async function deactivateStaff(req, res) {
+
+    const { staffId } = req.params
+
+    if (!isPositiveInteger(staffId)) {
+        throw new AppError("Invalid staff ID", 400)
+    }
+
+    const [result] = await db.execute(
+        `UPDATE users
+         SET status = 'inactive'
+         WHERE user_id = ? AND role = 'staff'`,
+        [staffId]
+    )
+
+    if (result.affectedRows === 0) {
+        throw new AppError("Staff member not found", 404)
+    }
+
+    res.status(200).json(
+        success(null, "Staff deactivated successfully")
+    )
+}
+
+
+// Activate Staff
+async function activateStaff(req, res) {
+
+    const { staffId } = req.params
+
+    if (!isPositiveInteger(staffId)) {
+        throw new AppError("Invalid staff ID", 400)
+    }
+
+    const [result] = await db.execute(
+        `UPDATE users
+         SET status = 'active'
+         WHERE user_id = ? AND role = 'staff'`,
+        [staffId]
+    )
+
+    if (result.affectedRows === 0) {
+        throw new AppError("Staff member not found", 404)
+    }
+
+    res.status(200).json(
+        success(null, "Staff activated successfully")
+    )
+}
+
+
+module.exports = {
+    addStaff,
     getAllStaff,
     getStaffById,
-    createStaff,
     updateStaff,
-    updateStaffStatus
-};
+    deactivateStaff,
+    activateStaff
+}

@@ -1,72 +1,73 @@
-const db= require("../Utils/dbConnection")
+
+const db = require("../Utils/dbConnection")
 const bcrypt = require("bcrypt")
 const jwt = require("jsonwebtoken")
-const {success,error}=require("../Utils/util")
+const { success, AppError, isValidEmail } = require("../Utils/util")
 
-const login= async(req,res)=>{
-    
-    const{email,password}=req.body;
+async function login(req, res) {
 
-    if (!email || ! password){
-        return res.status(400).send(
-            error("Invalid email or password")
-        );
+    const { email, password } = req.body
+
+    if (!email || !password) {
+        throw new AppError("Email and password are required", 400)
     }
 
-    const sql = "SELECT * FROM users WHERE email=?";
-    db.query(sql,[email],(err,result)=>{
-        if(err){
-            return res.status(500).send(error(err.message));
+    if (!isValidEmail(email)) {
+        throw new AppError("Enter a valid email address", 400)
+    }
+
+    const [users] = await db.execute(
+        `SELECT user_id, name, email, password, phone,
+                designation, role, status
+         FROM users
+         WHERE email = ?`,
+        [email.trim().toLowerCase()]
+    )
+
+    if (users.length === 0) {
+        throw new AppError("Invalid email or password", 401)
+    }
+
+    const user = users[0]
+
+    if (user.status !== "active") {
+        throw new AppError("Your account is inactive", 403)
+    }
+
+    const passwordMatch = await bcrypt.compare(password, user.password)
+
+    if (!passwordMatch) {
+        throw new AppError("Invalid email or password", 401)
+    }
+
+    const token = jwt.sign(
+        {
+            user_id: user.user_id,
+            role: user.role
+        },
+        process.env.JWT_SECRET,
+        {
+            expiresIn: "1h"
         }
+    )
 
-        if(result.length===0){
-            return res.status(401).send(
-                error("Invalid email or password")
-            );
-        }
-        const user = result[0];
+    const userData = {
+        user_id: user.user_id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        designation: user.designation,
+        role: user.role
+    }
 
-        if (user.status!== "active"){
-            return res.status(403).send(
-                error("Your account is inactive")
-            );
-        }
-
-        bcrypt.compare(password,user.password,(err,ismatch)=>{
-
-            if(err){
-                return res.status(500).send(error(err.message));
-            }
-
-            if(!ismatch){
-               return res.status(401).send(
-                error("Invalid email or password")
-               ); 
-            }
-
-            const token = jwt.sign(
-                {
-                    user_id: user.user_id,
-                    role:user.role
-                },
-                process.env.JWT_SECRET,
-                {expiresIn:"1d"}
-            );
-
-            res.send(success({
-                token:token,
-                user:{
-                    user_id:user.user_id,
-                    name:user.name,
-                    email:user.email,
-                    role:user.role
-                }
-            }));
-
-        });
-
-    });
-
+    res.status(200).json(
+        success({
+            user: userData,
+            token
+        }, "Login successful")
+    )
 }
 
-module.exports = {login};
+module.exports = {
+    login
+}

@@ -1,8 +1,22 @@
-const express=require("express")
+
+const express = require("express")
 const router = express.Router()
 
-const{login} = require("../Controllers/authController")  //import Controller
+const { login } = require("../Controllers/authController")
 
-router.post("/login",login) //login API
+const rateLimit = require("express-rate-limit")
 
-module.exports= router
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        status: "error",
+        message: "Too many login attempts. Please try again later."
+    }
+})
+
+router.post("/login", loginLimiter, login)
+
+module.exports = router

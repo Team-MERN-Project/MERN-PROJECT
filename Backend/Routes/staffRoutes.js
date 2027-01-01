@@ -1,24 +1,32 @@
-const express = require("express")
 
+const express = require("express")
 const router = express.Router()
 
-const{
+const authenticate = require("../Middleware/authMiddleware")
+const authorize = require("../Middleware/roleMiddleware")
+
+const {
+    addStaff,
     getAllStaff,
     getStaffById,
-    createStaff,
     updateStaff,
-    updateStaffStatus
+    deactivateStaff,
+    activateStaff
+} = require("../Controllers/staffController")
 
-}= require("../Controllers/staffController")
+router.use(authenticate)
+router.use(authorize("admin"))
 
-router.get("/",getAllStaff);
+router.post("/add", addStaff)
 
-router.post("/",createStaff);
+router.get("/all", getAllStaff)
 
-router.get("/:id",getStaffById);
+router.get("/:staffId", getStaffById)
 
-router.put("/:id",updateStaff);
+router.put("/update/:staffId", updateStaff)
 
-router.patch("/:id/status",updateStaffStatus);
+router.delete("/deactivate/:staffId", deactivateStaff)
+
+router.put("/activate/:staffId", activateStaff)
 
 module.exports = router
